@@ -32,7 +32,9 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     // Form inputs
     var enrollmentTokenInput by mutableStateOf("")
     var otpInput by mutableStateOf("")
-    var serverUrlInput by mutableStateOf("https://nexlock-backend.onrender.com/")
+    // Starts from the host NexLockApp restored (the one this phone enrolled against), not a
+    // hardcoded default that used to override it on every app start.
+    var serverUrlInput by mutableStateOf(NetworkModule.getBaseUrl())
     
     // Status states
     var isEnrolling by mutableStateOf(false)
@@ -63,7 +65,6 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     var totalCommandsProcessed by mutableStateOf(0)
 
     init {
-        NetworkModule.setBaseUrl(serverUrlInput)
         if (isEnrolled) {
             scheduleHeartbeatWorker()
             sendManualHeartbeat() // event-triggered: app opened
@@ -171,6 +172,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     loanId = data.loanId,
                     heartbeatInterval = data.heartbeatInterval
                 )
+                tokenManager.saveServerUrl(NetworkModule.getBaseUrl())
+                tokenManager.clearPendingProvisioning()
                 deviceId = data.deviceId
                 deviceToken = data.deviceToken
                 isEnrolled = true

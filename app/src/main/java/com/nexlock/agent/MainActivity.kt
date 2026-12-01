@@ -42,6 +42,19 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        // QR-provisioned but the customer left the consent screen before "I Agree": the QR
+        // extras are still saved, so reopen the QR consent flow (automatic handshake) instead
+        // of the manual form, which would need the dealer to type the OTP.
+        val tokenManager = com.nexlock.agent.data.storage.TokenManager(this)
+        val pendingQr = if (tokenManager.isEnrolled()) null else tokenManager.getPendingProvisioning()
+        if (pendingQr != null) {
+            TermsAcceptanceActivity.launchForAutoFlow(
+                this, pendingQr.enrollmentToken, pendingQr.otp, pendingQr.serverUrl
+            )
+            finish()
+            return
+        }
+
         setContent {
             MaterialTheme {
                 Surface(

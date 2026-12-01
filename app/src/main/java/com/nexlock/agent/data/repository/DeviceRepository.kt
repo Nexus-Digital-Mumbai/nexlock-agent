@@ -33,12 +33,19 @@ class DeviceRepository {
                 val data = response.body()!!.data!!
                 Result.success(data)
             } else {
-                Result.failure(Exception(NetworkModule.errorMessage(response) ?: "Handshake rejected by server"))
+                val message = NetworkModule.errorMessage(response) ?: "Handshake rejected by server"
+                Result.failure(
+                    if (response.code() in 400..499) HandshakeRejectedException(response.code(), message)
+                    else Exception(message)
+                )
             }
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
+
+    /** The server answered 4xx: retrying the same token/OTP will never succeed. */
+    class HandshakeRejectedException(val httpCode: Int, message: String) : Exception(message)
 
     suspend fun sendHeartbeat(
         deviceToken: String,
