@@ -49,6 +49,11 @@ class TermsAcceptanceActivity : ComponentActivity() {
         val isAutoFlow = intent.getBooleanExtra(EXTRA_AUTO_FLOW, false)
         val isViewOnly = intent.getBooleanExtra(EXTRA_VIEW_ONLY, false)
 
+        // QR flow: fetch the legal text from the same host the QR points at, not the default.
+        if (isAutoFlow && !serverUrl.isNullOrBlank()) {
+            com.nexlock.agent.data.api.NetworkModule.setBaseUrl(serverUrl)
+        }
+
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF0F172A)) {
@@ -56,6 +61,11 @@ class TermsAcceptanceActivity : ComponentActivity() {
                         viewOnly = isViewOnly,
                         onAccept = {
                             if (isAutoFlow) {
+                                // The worker now holds its own copy of the extras. Mark consent
+                                // locally too, so a manual-form fallback doesn't re-ask.
+                                val tokenManager = TokenManager(this@TermsAcceptanceActivity)
+                                tokenManager.setTermsAccepted(true)
+                                tokenManager.clearPendingProvisioning()
                                 ProvisioningHandshakeWorker.enqueue(
                                     context = this@TermsAcceptanceActivity,
                                     enrollmentToken = enrollmentToken,
@@ -130,14 +140,29 @@ private fun TermsAcceptanceScreen(viewOnly: Boolean = false, onAccept: () -> Uni
     var termsContent by remember { mutableStateOf<LegalContentData?>(null) }
     var loadError by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
+    var loadAttempt by remember { mutableStateOf(0) }
 
-    LaunchedEffect(Unit) {
+    // Right after Setup Wizard finishes, the network is often not up yet. Retry automatically a
+    // few times before showing the error (which now has a Retry button), instead of leaving
+    // "I Agree" disabled for good.
+    LaunchedEffect(loadAttempt) {
+        isLoading = true
+        loadError = false
         val repository = DeviceRepository()
-        val privacyResult = repository.getPrivacyPolicy()
-        val termsResult = repository.getTerms()
-        privacyContent = privacyResult.getOrNull()
-        termsContent = termsResult.getOrNull()
-        loadError = privacyResult.isFailure && termsResult.isFailure
+        var attempt = 0
+        while (true) {
+            val privacyResult = repository.getPrivacyPolicy()
+            val termsResult = repository.getTerms()
+            privacyContent = privacyResult.getOrNull() ?: privacyContent
+            termsContent = termsResult.getOrNull() ?: termsContent
+            val failed = privacyContent == null && termsContent == null
+            attempt++
+            if (!failed || attempt >= 5) {
+                loadError = failed
+                break
+            }
+            kotlinx.coroutines.delay(3_000)
+        }
         isLoading = false
     }
 
@@ -184,12 +209,20 @@ private fun TermsAcceptanceScreen(viewOnly: Boolean = false, onAccept: () -> Uni
                         color = Color(0xFF38BDF8),
                         modifier = Modifier.align(Alignment.Center)
                     )
-                    loadError -> Text(
-                        text = "Couldn't load this page. Please check your internet connection and reopen the app.",
-                        color = Color(0xFFF87171),
-                        fontSize = 13.sp,
-                        modifier = Modifier.align(Alignment.Center)
-                    )
+                    loadError -> Column(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "Couldn't load this page. Please check your internet connection.",
+                            color = Color(0xFFF87171),
+                            fontSize = 13.sp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedButton(onClick = { loadAttempt++ }) {
+                            Text("Retry", color = Color(0xFF38BDF8))
+                        }
+                    }
                     else -> {
                         val doc = if (selectedTab == LegalTab.PRIVACY) privacyContent else termsContent
                         Column(modifier = Modifier.fillMaxSize().verticalScroll(scrollState)) {

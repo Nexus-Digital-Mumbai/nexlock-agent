@@ -11,11 +11,18 @@ import java.util.concurrent.TimeUnit
 
 object NetworkModule {
 
-    private const val DEFAULT_BASE_URL = "https://nexlock-backend.onrender.com/" // Deployed Render URL
+    // Fallback only: used before enrollment, or if no host was saved. Once enrolled, NexLockApp
+    // restores the host the phone actually enrolled against (the QR's serverUrl).
+    const val DEFAULT_BASE_URL = "https://api.nexusdig.in/"
     private var baseUrl: String = DEFAULT_BASE_URL
 
+    fun normalize(url: String): String = url.trim().let { if (it.endsWith("/")) it else "$it/" }
+
     fun setBaseUrl(url: String) {
-        baseUrl = if (url.endsWith("/")) url else "$url/"
+        if (url.isBlank()) return
+        val normalized = normalize(url)
+        if (normalized == baseUrl) return
+        baseUrl = normalized
         rebuildRetrofit()
     }
 

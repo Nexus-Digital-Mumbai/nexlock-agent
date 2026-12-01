@@ -3,7 +3,12 @@ package com.nexlock.agent.service
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.NetworkType
+import java.util.concurrent.TimeUnit
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -55,14 +60,34 @@ class ProvisioningHandshakeWorker(
             termsAccepted = inputData.getBoolean(KEY_TERMS_ACCEPTED, false)
         )
 
-        val data = handshakeResult.getOrNull() ?: return Result.retry()
+        val data = handshakeResult.getOrNull()
+        if (data == null) {
+            val error = handshakeResult.exceptionOrNull()
+            // A 4xx (expired, already consumed, invalid) will never succeed on retry. It used to
+            // retry forever with backoff. Fail so ProvisioningCompleteActivity hands off to the
+            // manual OTP form, where the dealer can enter a freshly generated OTP. 408/429 are
+            // transient and still retried.
+            if (error is DeviceRepository.HandshakeRejectedException &&
+                error.httpCode != 408 && error.httpCode != 429
+            ) {
+                Log.e(TAG, "Handshake rejected (${error.httpCode}): ${error.message}")
+                return Result.failure(workDataOf(KEY_ERROR to error.message))
+            }
+            Log.w(TAG, "Handshake failed, will retry (attempt $runAttemptCount)", error)
+            return Result.retry()
+        }
 
-        TokenManager(applicationContext).saveEnrollmentSession(
+        val tokenManager = TokenManager(applicationContext)
+        tokenManager.saveEnrollmentSession(
             deviceToken = data.deviceToken,
             deviceId = data.deviceId,
             loanId = data.loanId,
             heartbeatInterval = data.heartbeatInterval
         )
+        // Keep talking to the host this phone enrolled against after every process restart
+        // (NexLockApp restores it). Previously it reset to the hardcoded default.
+        tokenManager.saveServerUrl(NetworkModule.getBaseUrl())
+        tokenManager.clearPendingProvisioning()
 
         val diagLog = DeviceRestrictionPolicy.applyBaselineRestrictions(applicationContext)
         repository.submitDiagnostics(data.deviceToken, "qr_provisioning_handshake", diagLog)
@@ -92,6 +117,8 @@ class ProvisioningHandshakeWorker(
         private const val KEY_OTP = "otp"
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_TERMS_ACCEPTED = "terms_accepted"
+        const val KEY_ERROR = "error"
+        private const val TAG = "ProvisioningHandshake"
 
         fun enqueue(context: Context, enrollmentToken: String?, otp: String?, serverUrl: String?, termsAccepted: Boolean) {
             val input = workDataOf(
@@ -102,6 +129,12 @@ class ProvisioningHandshakeWorker(
             )
             val request = OneTimeWorkRequestBuilder<ProvisioningHandshakeWorker>()
                 .setInputData(input)
+                // Right after Setup Wizard the network may not be up yet. Wait for it instead of
+                // burning retries, and retry quickly: the server session only lasts a limited time.
+                .setConstraints(
+                    Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+                )
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.SECONDS)
                 .build()
             WorkManager.getInstance(context)
                 .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, request)
