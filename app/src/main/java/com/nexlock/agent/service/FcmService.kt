@@ -4,6 +4,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -18,7 +19,7 @@ import kotlinx.coroutines.launch
 /**
  * Receives FCM pushes to wake the Agent for immediate command delivery, independent of the
  * app's UI/ViewModel — the app is very often not in the foreground when a push arrives. Runs
- * the same fetch -> execute -> ack flow as AgentViewModel.pollAndExecuteCommands().
+ * the same fetch -> execute -> ack flow as the periodic command check.
  */
 class FcmService : FirebaseMessagingService() {
 
@@ -35,13 +36,8 @@ class FcmService : FirebaseMessagingService() {
     }
 
     private fun handleCommandAvailable() {
-        val tokenManager = TokenManager(applicationContext)
-        val deviceToken = tokenManager.getDeviceToken()
-        if (deviceToken.isNullOrBlank()) return
-
-        CoroutineScope(Dispatchers.IO).launch {
-            CommandSync.fetchExecuteAck(applicationContext, deviceToken)
-        }
+        Log.i("NexLockFcm", "COMMAND_AVAILABLE received")
+        CommandSyncWorker.enqueue(applicationContext)
     }
 
     // Dealer-initiated, fully manual (no due-date tracking behind this) — a normal-importance,

@@ -3,6 +3,8 @@ package com.nexlock.agent.data.repository
 import com.nexlock.agent.data.api.NetworkModule
 import com.nexlock.agent.data.model.*
 import com.nexlock.agent.service.DeviceRestrictionPolicy
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 class DeviceRepository {
 
@@ -47,6 +49,12 @@ class DeviceRepository {
     /** The server answered 4xx: retrying the same token/OTP will never succeed. */
     class HandshakeRejectedException(val httpCode: Int, message: String) : Exception(message)
 
+    suspend fun sendPresenceHeartbeat(deviceToken: String) {
+        withTimeoutOrNull(5_000L) {
+            sendHeartbeat(deviceToken = deviceToken, appVersion = null)
+        }
+    }
+
     suspend fun sendHeartbeat(
         deviceToken: String,
         batteryLevel: Int? = null,
@@ -58,7 +66,7 @@ class DeviceRepository {
         ramAvailableMb: Long? = null,
         ramTotalMb: Long? = null,
         screenState: String? = null,
-        appVersion: String = "1.0.0",
+        appVersion: String? = "1.0.0",
         fcmToken: String? = null,
         simPresent: Boolean? = null,
         phoneNumber: String? = null,
@@ -91,6 +99,8 @@ class DeviceRepository {
             } else {
                 Result.failure(Exception(NetworkModule.errorMessage(response) ?: "Heartbeat rejected"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -104,6 +114,8 @@ class DeviceRepository {
             } else {
                 Result.failure(Exception(NetworkModule.errorMessage(response) ?: "Failed to fetch pending commands"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -123,6 +135,8 @@ class DeviceRepository {
             } else {
                 Result.failure(Exception(NetworkModule.errorMessage(response) ?: "Failed to send command ACK"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }

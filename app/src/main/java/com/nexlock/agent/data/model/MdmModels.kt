@@ -52,7 +52,7 @@ data class HeartbeatRequest(
     @Json(name = "ramAvailableMb") val ramAvailableMb: Long? = null,
     @Json(name = "ramTotalMb") val ramTotalMb: Long? = null,
     @Json(name = "screenState") val screenState: String? = "ON",
-    @Json(name = "appVersion") val appVersion: String = "1.0.0",
+    @Json(name = "appVersion") val appVersion: String? = "1.0.0",
     @Json(name = "timestamp") val timestamp: String? = null,
     // Refreshed opportunistically — reuses the heartbeat pipeline rather than a dedicated
     // FCM-token-registration endpoint.
