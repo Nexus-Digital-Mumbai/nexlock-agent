@@ -11,7 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.nexlock.agent.data.api.NetworkModule
 import com.nexlock.agent.data.repository.DeviceRepository
 import com.nexlock.agent.data.storage.TokenManager
-import com.nexlock.agent.service.CommandDispatcher
+import com.nexlock.agent.service.CommandSync
 import com.nexlock.agent.service.DeviceRestrictionPolicy
 import com.nexlock.agent.service.DeviceTelemetry
 import com.nexlock.agent.service.HeartbeatForegroundService
@@ -27,7 +27,6 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = DeviceRepository()
     private val tokenManager = TokenManager(application)
-    private val dispatcher = CommandDispatcher(application)
 
     // Form inputs
     var enrollmentTokenInput by mutableStateOf("")
@@ -57,12 +56,6 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     var heartbeatCount by mutableStateOf(0)
     var heartbeatStatus by mutableStateOf("Idle")
     var isSendingHeartbeat by mutableStateOf(false)
-
-    // Command Polling states
-    var lastExecutedCommand by mutableStateOf<String?>("None")
-    var commandPollingStatus by mutableStateOf("Idle")
-    var isPollingCommands by mutableStateOf(false)
-    var totalCommandsProcessed by mutableStateOf(0)
 
     init {
         if (isEnrolled) {
@@ -233,50 +226,12 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun pollAndExecuteCommands() {
-        if (!isEnrolled || deviceToken.isBlank()) return
-
-        isPollingCommands = true
-        commandPollingStatus = "Polling pending MDM commands..."
+    private fun pollAndExecuteCommands() {
+        val token = deviceToken
+        if (!isEnrolled || token.isBlank()) return
 
         viewModelScope.launch {
-            val result = repository.fetchPendingCommands(deviceToken)
-            isPollingCommands = false
-
-            if (result.isSuccess) {
-                val commands = result.getOrNull() ?: emptyList()
-                if (commands.isEmpty()) {
-                    commandPollingStatus = "No pending commands found"
-                } else {
-                    commandPollingStatus = "Processing ${commands.size} command(s)..."
-                    for (cmd in commands) {
-                        val execResult = dispatcher.executeCommand(cmd.commandType)
-                        val ackResult = repository.acknowledgeCommand(
-                            deviceToken = deviceToken,
-                            commandId = cmd.id,
-                            status = execResult.status,
-                            error = execResult.error
-                        )
-
-                        if (ackResult.isSuccess) {
-                            totalCommandsProcessed++
-                            val sdf = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-                            lastExecutedCommand = "${cmd.commandType} (${execResult.status}) at ${sdf.format(Date())}"
-
-                            // Event-triggered heartbeat: lock/unlock executed — gives the
-                            // backend an immediate, fresh telemetry snapshot around exactly
-                            // the moments that matter most, rather than waiting for the next
-                            // 24h cycle.
-                            if (cmd.commandType == "LOCK" || cmd.commandType == "UNLOCK") {
-                                sendManualHeartbeat()
-                            }
-                        }
-                    }
-                    commandPollingStatus = "Command queue synchronized successfully"
-                }
-            } else {
-                commandPollingStatus = "Polling failed: ${result.exceptionOrNull()?.message}"
-            }
+            CommandSync.fetchExecuteAck(getApplication(), token, ::sendManualHeartbeat)
         }
     }
 

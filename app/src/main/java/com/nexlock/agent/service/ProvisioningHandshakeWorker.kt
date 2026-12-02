@@ -17,6 +17,9 @@ import androidx.work.workDataOf
 import com.nexlock.agent.data.api.NetworkModule
 import com.nexlock.agent.data.repository.DeviceRepository
 import com.nexlock.agent.data.storage.TokenManager
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * Completes enrollment automatically after real QR-based Device Owner provisioning, using the
@@ -89,12 +92,17 @@ class ProvisioningHandshakeWorker(
         tokenManager.saveServerUrl(NetworkModule.getBaseUrl())
         tokenManager.clearPendingProvisioning()
 
-        val diagLog = DeviceRestrictionPolicy.applyBaselineRestrictions(applicationContext)
-        repository.submitDiagnostics(data.deviceToken, "qr_provisioning_handshake", diagLog)
-        HeartbeatScheduler.schedule(applicationContext)
-        HeartbeatForegroundService.start(applicationContext)
-        NotificationTimeoutScheduler.schedule(applicationContext, data.notificationVisibilityMinutes)
-        CommandSync.fetchExecuteAck(applicationContext, data.deviceToken)
+        coroutineScope {
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                repository.sendPresenceHeartbeat(data.deviceToken)
+            }
+            val diagLog = DeviceRestrictionPolicy.applyBaselineRestrictions(applicationContext)
+            repository.submitDiagnostics(data.deviceToken, "qr_provisioning_handshake", diagLog)
+            HeartbeatScheduler.schedule(applicationContext)
+            HeartbeatForegroundService.start(applicationContext)
+            NotificationTimeoutScheduler.schedule(applicationContext, data.notificationVisibilityMinutes)
+            CommandSync.fetchExecuteAck(applicationContext, data.deviceToken)
+        }
 
         return Result.success()
     }
