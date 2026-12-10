@@ -23,6 +23,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private val SIX_DIGIT_OTP = Regex("[0-9]{6}")
+
 class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = DeviceRepository()
@@ -89,8 +91,15 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun performHandshake() {
-        if (enrollmentTokenInput.isBlank() && otpInput.isBlank()) {
-            enrollmentError = "Provide Enrollment Token or 6-digit OTP"
+        val code = enrollmentTokenInput.trim()
+        val enteredOtp = otpInput.trim()
+        val otp = enteredOtp.ifEmpty { code.takeIf { SIX_DIGIT_OTP.matches(it) }.orEmpty() }
+        if (otp.isNotEmpty() && !SIX_DIGIT_OTP.matches(otp)) {
+            enrollmentError = "Enter all six digits of the setup code from your dealer."
+            return
+        }
+        if (code.isEmpty() && otp.isEmpty()) {
+            enrollmentError = "Enter the enrollment token or six-digit setup code from your dealer."
             return
         }
 
@@ -146,8 +155,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val result = repository.performHandshake(
-                enrollmentToken = enrollmentTokenInput.ifBlank { null },
-                otp = otpInput.ifBlank { null },
+                enrollmentToken = code.takeIf { otp.isEmpty() },
+                otp = otp.ifEmpty { null },
                 androidId = realAndroidId,
                 deviceModel = Build.MODEL ?: "Unknown Model",
                 manufacturer = Build.MANUFACTURER ?: "Unknown Manufacturer",

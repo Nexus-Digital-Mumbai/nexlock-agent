@@ -44,6 +44,8 @@ class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        // Before the re-assert below, which would put the restrictions straight back.
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED && ReleaseOnUpdate.runIfTargeted(context)) return
 
         val tokenManager = TokenManager(context)
         if (!tokenManager.isEnrolled()) return

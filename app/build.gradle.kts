@@ -26,10 +26,15 @@ android {
         applicationId = "com.nexlock.agent"
         minSdk = 26
         targetSdk = 34
-        versionCode = 48
-        versionName = "1.0.48"
+        versionCode = 53
+        versionName = "1.0.53"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Phones (backend device id or IMEI, comma-separated) that release themselves when this
+        // build is installed as an update: -PreleaseOnUpdate=... Empty in every normal build.
+        val releaseOnUpdate = (project.findProperty("releaseOnUpdate") as String?).orEmpty().replace("\"", "")
+        buildConfigField("String", "RELEASE_ON_UPDATE", "\"$releaseOnUpdate\"")
     }
 
     signingConfigs {
@@ -66,6 +71,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.8"
@@ -73,6 +79,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("androidx.activity:activity-compose:1.8.2")

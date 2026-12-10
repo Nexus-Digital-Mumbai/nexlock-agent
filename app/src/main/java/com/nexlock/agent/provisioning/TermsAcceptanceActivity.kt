@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import com.nexlock.agent.data.model.LegalContentData
 import com.nexlock.agent.data.repository.DeviceRepository
 import com.nexlock.agent.data.storage.TokenManager
+import com.nexlock.agent.data.api.NetworkModule
 import com.nexlock.agent.service.ProvisioningHandshakeWorker
 
 /**
@@ -51,7 +52,7 @@ class TermsAcceptanceActivity : ComponentActivity() {
 
         // QR flow: fetch the legal text from the same host the QR points at, not the default.
         if (isAutoFlow && !serverUrl.isNullOrBlank()) {
-            com.nexlock.agent.data.api.NetworkModule.setBaseUrl(serverUrl)
+            NetworkModule.setBaseUrl(serverUrl)
         }
 
         setContent {
@@ -65,6 +66,10 @@ class TermsAcceptanceActivity : ComponentActivity() {
                                 // locally too, so a manual-form fallback doesn't re-ask.
                                 val tokenManager = TokenManager(this@TermsAcceptanceActivity)
                                 tokenManager.setTermsAccepted(true)
+                                // Keep the QR host for manual retries after an app restart.
+                                if (!tokenManager.isEnrolled() && !serverUrl.isNullOrBlank()) {
+                                    tokenManager.saveServerUrl(NetworkModule.normalize(serverUrl))
+                                }
                                 tokenManager.clearPendingProvisioning()
                                 ProvisioningHandshakeWorker.enqueue(
                                     context = this@TermsAcceptanceActivity,
