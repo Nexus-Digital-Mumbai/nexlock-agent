@@ -1,5 +1,6 @@
 package com.nexlock.agent.data.api
 
+import com.nexlock.agent.data.model.ApiErrorResponse
 import com.nexlock.agent.data.model.ApiResponse
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -29,7 +30,7 @@ object NetworkModule {
     fun getBaseUrl(): String = baseUrl
 
     private val loggingInterceptor = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BODY
+        level = HttpLoggingInterceptor.Level.BASIC
     }
 
     private val okHttpClient: OkHttpClient by lazy {
@@ -46,6 +47,8 @@ object NetworkModule {
             .add(KotlinJsonAdapterFactory())
             .build()
     }
+
+    private val errorAdapter = moshi.adapter(ApiErrorResponse::class.java)
 
     private var retrofit: Retrofit = buildRetrofit()
 
@@ -65,15 +68,11 @@ object NetworkModule {
     var apiService: MdmApiService = retrofit.create(MdmApiService::class.java)
         private set
 
-    // Retrofit's response.body() is always null for a non-2xx HTTP response — the real error
-    // JSON only lives in errorBody(), which callers otherwise never read, so every failed call
-    // fell back to a generic message regardless of what the backend actually said. Parses the
-    // same {success, message, ...} shape the success path uses.
+    // Error payloads can contain different data shapes. Read only the message.
     fun <T> errorMessage(response: retrofit2.Response<ApiResponse<T>>): String? {
         return try {
             val raw = response.errorBody()?.string() ?: return null
-            val adapter = moshi.adapter(ApiResponse::class.java)
-            adapter.fromJson(raw)?.message
+            errorAdapter.fromJson(raw)?.message?.takeIf { it.isNotBlank() }
         } catch (e: Exception) {
             null
         }

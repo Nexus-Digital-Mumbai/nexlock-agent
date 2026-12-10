@@ -10,6 +10,8 @@ data class ApiResponse<T>(
     @Json(name = "data") val data: T? = null
 )
 
+internal data class ApiErrorResponse(val message: String? = null)
+
 @JsonClass(generateAdapter = true)
 data class HandshakeRequest(
     @Json(name = "enrollmentToken") val enrollmentToken: String? = null,

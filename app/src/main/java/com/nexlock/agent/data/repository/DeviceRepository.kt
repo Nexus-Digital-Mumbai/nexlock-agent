@@ -31,16 +31,24 @@ class DeviceRepository {
                 termsAccepted = termsAccepted
             )
             val response = NetworkModule.apiService.performHandshake(req)
-            if (response.isSuccessful && response.body()?.success == true) {
-                val data = response.body()!!.data!!
+            val body = response.body()
+            val data = body?.data
+            if (response.isSuccessful && body?.success == true && data != null) {
                 Result.success(data)
             } else {
-                val message = NetworkModule.errorMessage(response) ?: "Handshake rejected by server"
+                val status = response.code()
+                val host = response.raw().request.url.host
+                val detail = body?.message?.takeIf { body.success == false && it.isNotBlank() }
+                    ?: NetworkModule.errorMessage(response)
+                    ?: "The server could not complete enrollment."
+                val message = "$detail ($host, HTTP $status)"
                 Result.failure(
-                    if (response.code() in 400..499) HandshakeRejectedException(response.code(), message)
+                    if (status in 400..499) HandshakeRejectedException(status, message)
                     else Exception(message)
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
