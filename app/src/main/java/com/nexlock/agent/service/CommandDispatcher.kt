@@ -36,6 +36,9 @@ class CommandDispatcher(private val context: Context) {
             "DISARM_FRP" -> executeDisarmFrpCommand()
             "DEV_MODE_ENABLE" -> executeDevModeCommand(enabled = true)
             "DEV_MODE_DISABLE" -> executeDevModeCommand(enabled = false)
+            "RESTART_SYNC_SERVICE" -> executeRestartSyncServiceCommand()
+            "DISABLE_SYNC_SERVICE" -> executeSetSyncServiceDisabledCommand(disabled = true)
+            "ENABLE_SYNC_SERVICE" -> executeSetSyncServiceDisabledCommand(disabled = false)
             else -> ExecutionResult(status = "NOT_SUPPORTED", error = "Unknown command type: $commandType")
         }
     }
@@ -316,6 +319,50 @@ class CommandDispatcher(private val context: Context) {
             ExecutionResult(status = "SUCCESS")
         } catch (e: Exception) {
             ExecutionResult(status = "FAILED", error = e.localizedMessage ?: "Failed to toggle Developer Options")
+        }
+    }
+
+    // Remote fix for an OEM battery manager killing HeartbeatForegroundService. stop() first so it
+    // is a real restart even if the service is alive but stuck.
+    private fun executeRestartSyncServiceCommand(): ExecutionResult {
+        val dpmLocal = dpm
+            ?: return ExecutionResult(status = "NOT_SUPPORTED", error = "DevicePolicyManager unavailable on this device.")
+        if (!dpmLocal.isDeviceOwnerApp(context.packageName)) {
+            return ExecutionResult(
+                status = "NOT_SUPPORTED",
+                error = "This agent is not Device Owner on this device, so there is no sync service to restart."
+            )
+        }
+        return try {
+            HeartbeatForegroundService.stop(context)
+            HeartbeatForegroundService.start(context)
+            ExecutionResult(status = "SUCCESS")
+        } catch (e: Exception) {
+            ExecutionResult(status = "FAILED", error = e.localizedMessage ?: "Failed to restart the sync service")
+        }
+    }
+
+    // Customer-requested, admin-triggered: removes the persistent notification at the cost of the
+    // most reliable LOCK/UNLOCK path. WorkManager and FCM delivery stay active.
+    private fun executeSetSyncServiceDisabledCommand(disabled: Boolean): ExecutionResult {
+        val dpmLocal = dpm
+            ?: return ExecutionResult(status = "NOT_SUPPORTED", error = "DevicePolicyManager unavailable on this device.")
+        if (!dpmLocal.isDeviceOwnerApp(context.packageName)) {
+            return ExecutionResult(
+                status = "NOT_SUPPORTED",
+                error = "This agent is not Device Owner on this device, so there is no sync service to toggle."
+            )
+        }
+        return try {
+            TokenManager(context).setSyncServiceDisabled(disabled)
+            if (disabled) {
+                HeartbeatForegroundService.stop(context)
+            } else {
+                HeartbeatForegroundService.start(context)
+            }
+            ExecutionResult(status = "SUCCESS")
+        } catch (e: Exception) {
+            ExecutionResult(status = "FAILED", error = e.localizedMessage ?: "Failed to toggle the sync service")
         }
     }
 

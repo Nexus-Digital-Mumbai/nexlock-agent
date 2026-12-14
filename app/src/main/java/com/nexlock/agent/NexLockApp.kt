@@ -16,8 +16,11 @@ class NexLockApp : Application() {
         super.onCreate()
         runCatching {
             val tokenManager = TokenManager(this)
-            val saved = tokenManager.getServerUrl()
-                ?: tokenManager.getPendingProvisioning()?.serverUrl
+            val saved = (tokenManager.getServerUrl()
+                ?: tokenManager.getPendingProvisioning()?.serverUrl)
+                // Render is shut down: phones enrolled against it use the AWS default instead
+                // (same database and JWT secret, so their token stays valid).
+                ?.takeUnless { it.contains("onrender.com") }
             if (!saved.isNullOrBlank()) NetworkModule.setBaseUrl(saved)
         }.onFailure { Log.e("NexLockApp", "Couldn't restore saved server URL", it) }
     }

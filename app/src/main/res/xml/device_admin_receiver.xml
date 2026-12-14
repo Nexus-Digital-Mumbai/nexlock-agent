@@ -14,4 +14,7 @@
         <disable-keyguard-features />
         <limit-password />
     </uses-policies>
+    <!-- Redmi/Poco bootstrap: lets Google's TestDPC transfer Device Owner to us. transferOwnership()
+         rejects any target that doesn't declare this. It only allows being a transfer target. -->
+    <support-transfer-ownership />
 </device-admin>

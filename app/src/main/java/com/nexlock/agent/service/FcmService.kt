@@ -32,6 +32,44 @@ class FcmService : FirebaseMessagingService() {
                 message.data["title"] ?: "Payment Reminder — NexLock",
                 message.data["body"] ?: "Your EMI payment is due."
             )
+            "FORCE_LOCK", "FORCE_UNLOCK", "FORCE_RELEASE" ->
+                handleForceCommand(message.data["type"]!!, message.data["deviceId"], message.data["ackToken"])
+            "FORCE_REENROLL" ->
+                handleForceReenroll(message.data["deviceId"], message.data["ackToken"])
+        }
+    }
+
+    // Emergency path for a phone whose device token is dead, so the normal fetch -> execute -> ack
+    // flow can't run. Executes through the same CommandDispatcher as normal commands; only the
+    // trigger and the (token-free) acknowledgement differ.
+    private fun handleForceCommand(pushType: String, deviceId: String?, ackToken: String?) {
+        if (deviceId.isNullOrBlank() || ackToken.isNullOrBlank()) return
+        val commandType = when (pushType) {
+            "FORCE_LOCK" -> "LOCK"
+            "FORCE_UNLOCK" -> "UNLOCK"
+            "FORCE_RELEASE" -> "RELEASE_DEVICE"
+            else -> return
+        }
+        CoroutineScope(Dispatchers.IO).launch {
+            val result = CommandDispatcher(applicationContext).executeCommand(commandType)
+            repository.acknowledgeForceCommand(deviceId, ackToken, result.status, result.error)
+        }
+    }
+
+    // Clears ONLY the dead enrollment token. Lock state lives in LockStateManager's separate
+    // prefs file, so a locked phone stays locked. Relaunches MainActivity to show OTP entry.
+    private fun handleForceReenroll(deviceId: String?, ackToken: String?) {
+        TokenManager(applicationContext).clear()
+
+        val intent = Intent(applicationContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        }
+        applicationContext.startActivity(intent)
+
+        if (!deviceId.isNullOrBlank() && !ackToken.isNullOrBlank()) {
+            CoroutineScope(Dispatchers.IO).launch {
+                repository.acknowledgeForceCommand(deviceId, ackToken, "SUCCESS")
+            }
         }
     }
 

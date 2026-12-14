@@ -3,6 +3,7 @@ package com.nexlock.agent.service
 import android.app.admin.DeviceAdminReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.PersistableBundle
 import android.util.Log
 import com.nexlock.agent.data.storage.TokenManager
 import com.nexlock.agent.provisioning.ProvisioningExtras
@@ -71,6 +72,17 @@ class NexLockDeviceAdminReceiver : DeviceAdminReceiver() {
             pending?.otp,
             pending?.serverUrl
         )
+    }
+
+    /**
+     * Redmi/Poco bootstrap path: Google's TestDPC was the temporary Device Owner and transferred
+     * ownership to us, so onProfileProvisioningComplete never fires. TestDPC's bundle is a fixed
+     * placeholder without our enrollmentToken/otp, so claim those from the backend by IMEI.
+     */
+    override fun onTransferOwnershipComplete(context: Context, bundle: PersistableBundle?) {
+        super.onTransferOwnershipComplete(context, bundle)
+        Log.i(TAG, "Device Owner received via ownership transfer — starting bootstrap enrollment claim")
+        BootstrapClaimWorker.enqueue(context)
     }
 
     companion object {
