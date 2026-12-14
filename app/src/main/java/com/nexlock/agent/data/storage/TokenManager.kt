@@ -76,6 +76,15 @@ class TokenManager(context: Context) {
         prefs.edit().remove(KEY_NOTIFICATION_HIDE_AT).apply()
     }
 
+    // Admin's per-device DISABLE_SYNC_SERVICE choice. Checked inside HeartbeatForegroundService.start()
+    // so no caller (BootReceiver included) can restart the service against it. Same key as 1.0.46,
+    // so phones that had it disabled keep that after updating.
+    fun setSyncServiceDisabled(disabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SYNC_SERVICE_DISABLED, disabled).apply()
+    }
+
+    fun isSyncServiceDisabled(): Boolean = prefs.getBoolean(KEY_SYNC_SERVICE_DISABLED, false)
+
     // The backend host this phone enrolled against: the QR's serverUrl extra, or the manual
     // form's URL. Saved so heartbeats, commands and self-update keep using that host after a
     // process restart. NexLockApp restores it into NetworkModule before any receiver, worker or
@@ -131,6 +140,7 @@ class TokenManager(context: Context) {
         private const val KEY_TERMS_ACCEPTED = "key_terms_accepted"
         private const val KEY_NOTIFICATION_HIDE_AT = "key_notification_hide_at"
         private const val KEY_SERVER_URL = "key_server_url"
+        private const val KEY_SYNC_SERVICE_DISABLED = "key_sync_service_disabled"
         private const val KEY_PENDING_ENROLLMENT_TOKEN = "key_pending_enrollment_token"
         private const val KEY_PENDING_OTP = "key_pending_otp"
         private const val KEY_PENDING_SERVER_URL = "key_pending_server_url"

@@ -225,6 +225,12 @@ class HeartbeatForegroundService : Service() {
             val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
             if (dpm == null || !dpm.isDeviceOwnerApp(context.packageName)) return
 
+            // Central check so nothing restarts the service against the admin's per-device choice.
+            if (TokenManager(context).isSyncServiceDisabled()) {
+                android.util.Log.i("HeartbeatForegroundService", "start() skipped — sync service disabled for this device")
+                return
+            }
+
             val intent = Intent(context, HeartbeatForegroundService::class.java)
             ContextCompat.startForegroundService(context, intent)
         }

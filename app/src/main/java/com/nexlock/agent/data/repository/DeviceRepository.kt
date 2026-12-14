@@ -8,6 +8,23 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 class DeviceRepository {
 
+    // Redmi/Poco bootstrap only: this device's enrollmentToken/otp by IMEI after an ownership transfer.
+    suspend fun claimBootstrapEnrollment(imei: String): Result<BootstrapClaimData> {
+        return try {
+            val response = NetworkModule.apiService.claimBootstrap(BootstrapClaimRequest(imei = imei))
+            val data = response.body()?.data
+            if (response.isSuccessful && response.body()?.success == true && data != null) {
+                Result.success(data)
+            } else {
+                Result.failure(Exception(NetworkModule.errorMessage(response) ?: "Bootstrap claim rejected by server"))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun performHandshake(
         enrollmentToken: String?,
         otp: String?,
@@ -31,16 +48,24 @@ class DeviceRepository {
                 termsAccepted = termsAccepted
             )
             val response = NetworkModule.apiService.performHandshake(req)
-            if (response.isSuccessful && response.body()?.success == true) {
-                val data = response.body()!!.data!!
+            val body = response.body()
+            val data = body?.data
+            if (response.isSuccessful && body?.success == true && data != null) {
                 Result.success(data)
             } else {
-                val message = NetworkModule.errorMessage(response) ?: "Handshake rejected by server"
+                val status = response.code()
+                val host = response.raw().request.url.host
+                val detail = body?.message?.takeIf { body.success == false && it.isNotBlank() }
+                    ?: NetworkModule.errorMessage(response)
+                    ?: "The server could not complete enrollment."
+                val message = "$detail ($host, HTTP $status)"
                 Result.failure(
-                    if (response.code() in 400..499) HandshakeRejectedException(response.code(), message)
+                    if (status in 400..499) HandshakeRejectedException(status, message)
                     else Exception(message)
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -186,6 +211,18 @@ class DeviceRepository {
      * treated as "stale," or a genuinely still-locked phone could get wiped by a bad network
      * moment. -1 signals that non-definitive case.
      */
+    // No Authorization header: called exactly when the device token is dead (see
+    // MdmApiService.acknowledgeForceCommand). Best-effort: the command already ran locally.
+    suspend fun acknowledgeForceCommand(deviceId: String, ackToken: String, result: String, error: String? = null) {
+        try {
+            NetworkModule.apiService.acknowledgeForceCommand(
+                ForceCommandAckRequest(deviceId = deviceId, ackToken = ackToken, result = result, error = error)
+            )
+        } catch (e: Exception) {
+            // Swallowed deliberately: losing the confirmation doesn't undo the execution.
+        }
+    }
+
     suspend fun checkDeviceTokenStillValid(deviceToken: String): Int {
         return try {
             NetworkModule.apiService.getLockInfo("Bearer $deviceToken").code()
