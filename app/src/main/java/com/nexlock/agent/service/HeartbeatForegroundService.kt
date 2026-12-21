@@ -214,7 +214,8 @@ class HeartbeatForegroundService : Service() {
         private const val CHANNEL_ID = "nexlock_device_protection"
         private const val NOTIFICATION_ID = 4201
         private const val INTERVAL_MS = 15 * 60 * 1000L
-        private const val PRESENCE_INTERVAL_MS = 15_000L
+        // 2 min, not 15 s: every phone polling every 15 s overloaded the backend (19 Dec); FCM still delivers commands instantly.
+        private const val PRESENCE_INTERVAL_MS = 120_000L
 
         /**
          * No-op if the app isn't Device Owner (systemExempted eligibility requires it) — this
