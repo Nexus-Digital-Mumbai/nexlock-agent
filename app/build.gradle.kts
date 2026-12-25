@@ -26,10 +26,20 @@ android {
         applicationId = "com.nexlock.agent"
         minSdk = 26
         targetSdk = 34
-        versionCode = 42
-        versionName = "1.0.42"
+        // Build-time settings from the environment (defaults = the api-v2 fleet build).
+        versionCode = (System.getenv("AGENT_VERSION_CODE") ?: "58").toInt()
+        versionName = System.getenv("AGENT_VERSION_NAME") ?: "1.0.$versionCode"
+        val apiUrl = System.getenv("NEXLOCK_API_URL") ?: "https://api-v2.nexusdig.in/"
+        val fallbackUrl = System.getenv("NEXLOCK_FALLBACK_URL") ?: "https://nexlock-backend.onrender.com/"
+        buildConfigField("String", "API_URL", "\"$apiUrl\"")
+        buildConfigField("String", "FALLBACK_URL", "\"$fallbackUrl\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Phones (backend device id or IMEI, comma-separated) that release themselves when this
+        // build is installed as an update: -PreleaseOnUpdate=... Empty in every normal build.
+        val releaseOnUpdate = (project.findProperty("releaseOnUpdate") as String?).orEmpty().replace("\"", "")
+        buildConfigField("String", "RELEASE_ON_UPDATE", "\"$releaseOnUpdate\"")
     }
 
     signingConfigs {
@@ -66,6 +76,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.8"
@@ -73,6 +84,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("androidx.activity:activity-compose:1.8.2")

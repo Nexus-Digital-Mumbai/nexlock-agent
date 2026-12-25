@@ -79,6 +79,7 @@
     </queries>
 
     <application
+        android:name=".NexLockApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="NexLock"
@@ -100,6 +101,34 @@
             android:name=".provisioning.ProvisioningCompleteActivity"
             android:exported="false"
             android:label="NexLock" />
+
+        <!-- Android 10+ admin-integrated QR provisioning; mandatory on Android 12+. Setup Wizard
+             calls these after installing the APK from the QR. Without them, 6-tap QR setup
+             aborts with "Can't set up device". Guarded by BIND_DEVICE_ADMIN so only the system
+             can start them. -->
+        <activity
+            android:name=".provisioning.GetProvisioningModeActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.app.action.GET_PROVISIONING_MODE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".provisioning.PolicyComplianceActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.app.action.ADMIN_POLICY_COMPLIANCE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".provisioning.TermsAcceptanceActivity"
@@ -166,6 +195,7 @@
                 android:resource="@xml/device_admin_receiver" />
             <intent-filter>
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+                <action android:name="android.app.action.PROFILE_PROVISIONING_COMPLETE" />
             </intent-filter>
         </receiver>
     </application>

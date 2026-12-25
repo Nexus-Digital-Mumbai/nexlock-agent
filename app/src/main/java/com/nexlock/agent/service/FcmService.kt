@@ -4,6 +4,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -18,7 +19,7 @@ import kotlinx.coroutines.launch
 /**
  * Receives FCM pushes to wake the Agent for immediate command delivery, independent of the
  * app's UI/ViewModel — the app is very often not in the foreground when a push arrives. Runs
- * the same fetch -> execute -> ack flow as AgentViewModel.pollAndExecuteCommands().
+ * the same fetch -> execute -> ack flow as the periodic command check.
  */
 class FcmService : FirebaseMessagingService() {
 
@@ -31,17 +32,50 @@ class FcmService : FirebaseMessagingService() {
                 message.data["title"] ?: "Payment Reminder — NexLock",
                 message.data["body"] ?: "Your EMI payment is due."
             )
+            "FORCE_LOCK", "FORCE_UNLOCK", "FORCE_RELEASE" ->
+                handleForceCommand(message.data["type"]!!, message.data["deviceId"], message.data["ackToken"])
+            "FORCE_REENROLL" ->
+                handleForceReenroll(message.data["deviceId"], message.data["ackToken"])
+        }
+    }
+
+    // Emergency path for a phone whose device token is dead, so the normal fetch -> execute -> ack
+    // flow can't run. Executes through the same CommandDispatcher as normal commands; only the
+    // trigger and the (token-free) acknowledgement differ.
+    private fun handleForceCommand(pushType: String, deviceId: String?, ackToken: String?) {
+        if (deviceId.isNullOrBlank() || ackToken.isNullOrBlank()) return
+        val commandType = when (pushType) {
+            "FORCE_LOCK" -> "LOCK"
+            "FORCE_UNLOCK" -> "UNLOCK"
+            "FORCE_RELEASE" -> "RELEASE_DEVICE"
+            else -> return
+        }
+        CoroutineScope(Dispatchers.IO).launch {
+            val result = CommandDispatcher(applicationContext).executeCommand(commandType)
+            repository.acknowledgeForceCommand(deviceId, ackToken, result.status, result.error)
+        }
+    }
+
+    // Clears ONLY the dead enrollment token. Lock state lives in LockStateManager's separate
+    // prefs file, so a locked phone stays locked. Relaunches MainActivity to show OTP entry.
+    private fun handleForceReenroll(deviceId: String?, ackToken: String?) {
+        TokenManager(applicationContext).clear()
+
+        val intent = Intent(applicationContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        }
+        applicationContext.startActivity(intent)
+
+        if (!deviceId.isNullOrBlank() && !ackToken.isNullOrBlank()) {
+            CoroutineScope(Dispatchers.IO).launch {
+                repository.acknowledgeForceCommand(deviceId, ackToken, "SUCCESS")
+            }
         }
     }
 
     private fun handleCommandAvailable() {
-        val tokenManager = TokenManager(applicationContext)
-        val deviceToken = tokenManager.getDeviceToken()
-        if (deviceToken.isNullOrBlank()) return
-
-        CoroutineScope(Dispatchers.IO).launch {
-            CommandSync.fetchExecuteAck(applicationContext, deviceToken)
-        }
+        Log.i("NexLockFcm", "COMMAND_AVAILABLE received")
+        CommandSyncWorker.enqueue(applicationContext)
     }
 
     // Dealer-initiated, fully manual (no due-date tracking behind this) — a normal-importance,

@@ -3,8 +3,27 @@ package com.nexlock.agent.data.repository
 import com.nexlock.agent.data.api.NetworkModule
 import com.nexlock.agent.data.model.*
 import com.nexlock.agent.service.DeviceRestrictionPolicy
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 class DeviceRepository {
+
+    // Redmi/Poco bootstrap only: this device's enrollmentToken/otp by IMEI after an ownership transfer.
+    suspend fun claimBootstrapEnrollment(imei: String): Result<BootstrapClaimData> {
+        return try {
+            val response = NetworkModule.apiService.claimBootstrap(BootstrapClaimRequest(imei = imei))
+            val data = response.body()?.data
+            if (response.isSuccessful && response.body()?.success == true && data != null) {
+                Result.success(data)
+            } else {
+                Result.failure(Exception(NetworkModule.errorMessage(response) ?: "Bootstrap claim rejected by server"))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
     suspend fun performHandshake(
         enrollmentToken: String?,
@@ -29,14 +48,35 @@ class DeviceRepository {
                 termsAccepted = termsAccepted
             )
             val response = NetworkModule.apiService.performHandshake(req)
-            if (response.isSuccessful && response.body()?.success == true) {
-                val data = response.body()!!.data!!
+            val body = response.body()
+            val data = body?.data
+            if (response.isSuccessful && body?.success == true && data != null) {
                 Result.success(data)
             } else {
-                Result.failure(Exception(NetworkModule.errorMessage(response) ?: "Handshake rejected by server"))
+                val status = response.code()
+                val host = response.raw().request.url.host
+                val detail = body?.message?.takeIf { body.success == false && it.isNotBlank() }
+                    ?: NetworkModule.errorMessage(response)
+                    ?: "The server could not complete enrollment."
+                val message = "$detail ($host, HTTP $status)"
+                Result.failure(
+                    if (status in 400..499) HandshakeRejectedException(status, message)
+                    else Exception(message)
+                )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    /** The server answered 4xx: retrying the same token/OTP will never succeed. */
+    class HandshakeRejectedException(val httpCode: Int, message: String) : Exception(message)
+
+    suspend fun sendPresenceHeartbeat(deviceToken: String) {
+        withTimeoutOrNull(5_000L) {
+            sendHeartbeat(deviceToken = deviceToken, appVersion = null)
         }
     }
 
@@ -51,7 +91,7 @@ class DeviceRepository {
         ramAvailableMb: Long? = null,
         ramTotalMb: Long? = null,
         screenState: String? = null,
-        appVersion: String = "1.0.0",
+        appVersion: String? = "1.0.0",
         fcmToken: String? = null,
         simPresent: Boolean? = null,
         phoneNumber: String? = null,
@@ -84,6 +124,8 @@ class DeviceRepository {
             } else {
                 Result.failure(Exception(NetworkModule.errorMessage(response) ?: "Heartbeat rejected"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -97,6 +139,8 @@ class DeviceRepository {
             } else {
                 Result.failure(Exception(NetworkModule.errorMessage(response) ?: "Failed to fetch pending commands"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -116,6 +160,8 @@ class DeviceRepository {
             } else {
                 Result.failure(Exception(NetworkModule.errorMessage(response) ?: "Failed to send command ACK"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -165,6 +211,18 @@ class DeviceRepository {
      * treated as "stale," or a genuinely still-locked phone could get wiped by a bad network
      * moment. -1 signals that non-definitive case.
      */
+    // No Authorization header: called exactly when the device token is dead (see
+    // MdmApiService.acknowledgeForceCommand). Best-effort: the command already ran locally.
+    suspend fun acknowledgeForceCommand(deviceId: String, ackToken: String, result: String, error: String? = null) {
+        try {
+            NetworkModule.apiService.acknowledgeForceCommand(
+                ForceCommandAckRequest(deviceId = deviceId, ackToken = ackToken, result = result, error = error)
+            )
+        } catch (e: Exception) {
+            // Swallowed deliberately: losing the confirmation doesn't undo the execution.
+        }
+    }
+
     suspend fun checkDeviceTokenStillValid(deviceToken: String): Int {
         return try {
             NetworkModule.apiService.getLockInfo("Bearer $deviceToken").code()

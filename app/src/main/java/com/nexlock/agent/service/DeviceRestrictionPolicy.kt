@@ -45,8 +45,11 @@ object DeviceRestrictionPolicy {
         try {
             block()
             log.add(DiagStep(name, true, System.currentTimeMillis() - start))
-        } catch (e: Exception) {
-            log.add(DiagStep(name, false, System.currentTimeMillis() - start, e.message))
+        } catch (e: Throwable) {
+            // Throwable, not Exception: a missing-API NoSuchMethodError/NoSuchFieldError on an
+            // old Android version is an Error, and used to abort the whole run, skipping
+            // every later step (including disabling ADB).
+            log.add(DiagStep(name, false, System.currentTimeMillis() - start, e.message ?: e.javaClass.simpleName))
         }
     }
 
@@ -107,7 +110,10 @@ object DeviceRestrictionPolicy {
         timed("setLockTaskFeatures", log) {
             // Minimal starting baseline (Open Decision #4 in the Phase 3 plan) — only
             // widened if real-hardware testing of the emergency-dialer path needs it.
-            dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_NONE)
+            // API 28+ only; on Android 8.0/8.1 lock task already defaults to no system UI.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_NONE)
+            }
         }
 
         timed("applyUserControlLock", log) { applyUserControlLock(context, dpm, admin) }

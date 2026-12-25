@@ -11,7 +11,7 @@ import androidx.lifecycle.viewModelScope
 import com.nexlock.agent.data.api.NetworkModule
 import com.nexlock.agent.data.repository.DeviceRepository
 import com.nexlock.agent.data.storage.TokenManager
-import com.nexlock.agent.service.CommandDispatcher
+import com.nexlock.agent.service.CommandSync
 import com.nexlock.agent.service.DeviceRestrictionPolicy
 import com.nexlock.agent.service.DeviceTelemetry
 import com.nexlock.agent.service.HeartbeatForegroundService
@@ -23,16 +23,19 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private val SIX_DIGIT_OTP = Regex("[0-9]{6}")
+
 class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = DeviceRepository()
     private val tokenManager = TokenManager(application)
-    private val dispatcher = CommandDispatcher(application)
 
     // Form inputs
     var enrollmentTokenInput by mutableStateOf("")
     var otpInput by mutableStateOf("")
-    var serverUrlInput by mutableStateOf("https://nexlock-backend.onrender.com/")
+    // Starts from the host NexLockApp restored (the one this phone enrolled against), not a
+    // hardcoded default that used to override it on every app start.
+    var serverUrlInput by mutableStateOf(NetworkModule.getBaseUrl())
     
     // Status states
     var isEnrolling by mutableStateOf(false)
@@ -56,14 +59,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     var heartbeatStatus by mutableStateOf("Idle")
     var isSendingHeartbeat by mutableStateOf(false)
 
-    // Command Polling states
-    var lastExecutedCommand by mutableStateOf<String?>("None")
-    var commandPollingStatus by mutableStateOf("Idle")
-    var isPollingCommands by mutableStateOf(false)
-    var totalCommandsProcessed by mutableStateOf(0)
-
     init {
-        NetworkModule.setBaseUrl(serverUrlInput)
         if (isEnrolled) {
             scheduleHeartbeatWorker()
             sendManualHeartbeat() // event-triggered: app opened
@@ -95,8 +91,15 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun performHandshake() {
-        if (enrollmentTokenInput.isBlank() && otpInput.isBlank()) {
-            enrollmentError = "Provide Enrollment Token or 6-digit OTP"
+        val code = enrollmentTokenInput.trim()
+        val enteredOtp = otpInput.trim()
+        val otp = enteredOtp.ifEmpty { code.takeIf { SIX_DIGIT_OTP.matches(it) }.orEmpty() }
+        if (otp.isNotEmpty() && !SIX_DIGIT_OTP.matches(otp)) {
+            enrollmentError = "Enter all six digits of the setup code from your dealer."
+            return
+        }
+        if (code.isEmpty() && otp.isEmpty()) {
+            enrollmentError = "Enter the enrollment token or six-digit setup code from your dealer."
             return
         }
 
@@ -152,8 +155,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val result = repository.performHandshake(
-                enrollmentToken = enrollmentTokenInput.ifBlank { null },
-                otp = otpInput.ifBlank { null },
+                enrollmentToken = code.takeIf { otp.isEmpty() },
+                otp = otp.ifEmpty { null },
                 androidId = realAndroidId,
                 deviceModel = Build.MODEL ?: "Unknown Model",
                 manufacturer = Build.MANUFACTURER ?: "Unknown Manufacturer",
@@ -171,6 +174,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     loanId = data.loanId,
                     heartbeatInterval = data.heartbeatInterval
                 )
+                tokenManager.saveServerUrl(NetworkModule.getBaseUrl())
+                tokenManager.clearPendingProvisioning()
                 deviceId = data.deviceId
                 deviceToken = data.deviceToken
                 isEnrolled = true
@@ -230,50 +235,12 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun pollAndExecuteCommands() {
-        if (!isEnrolled || deviceToken.isBlank()) return
-
-        isPollingCommands = true
-        commandPollingStatus = "Polling pending MDM commands..."
+    private fun pollAndExecuteCommands() {
+        val token = deviceToken
+        if (!isEnrolled || token.isBlank()) return
 
         viewModelScope.launch {
-            val result = repository.fetchPendingCommands(deviceToken)
-            isPollingCommands = false
-
-            if (result.isSuccess) {
-                val commands = result.getOrNull() ?: emptyList()
-                if (commands.isEmpty()) {
-                    commandPollingStatus = "No pending commands found"
-                } else {
-                    commandPollingStatus = "Processing ${commands.size} command(s)..."
-                    for (cmd in commands) {
-                        val execResult = dispatcher.executeCommand(cmd.commandType)
-                        val ackResult = repository.acknowledgeCommand(
-                            deviceToken = deviceToken,
-                            commandId = cmd.id,
-                            status = execResult.status,
-                            error = execResult.error
-                        )
-
-                        if (ackResult.isSuccess) {
-                            totalCommandsProcessed++
-                            val sdf = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-                            lastExecutedCommand = "${cmd.commandType} (${execResult.status}) at ${sdf.format(Date())}"
-
-                            // Event-triggered heartbeat: lock/unlock executed — gives the
-                            // backend an immediate, fresh telemetry snapshot around exactly
-                            // the moments that matter most, rather than waiting for the next
-                            // 24h cycle.
-                            if (cmd.commandType == "LOCK" || cmd.commandType == "UNLOCK") {
-                                sendManualHeartbeat()
-                            }
-                        }
-                    }
-                    commandPollingStatus = "Command queue synchronized successfully"
-                }
-            } else {
-                commandPollingStatus = "Polling failed: ${result.exceptionOrNull()?.message}"
-            }
+            CommandSync.fetchExecuteAck(getApplication(), token, ::sendManualHeartbeat)
         }
     }
 

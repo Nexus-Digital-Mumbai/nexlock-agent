@@ -11,6 +11,13 @@ interface MdmApiService {
         @Body request: HandshakeRequest
     ): Response<ApiResponse<HandshakeData>>
 
+    // Redmi/Poco only: after TestDPC transfers Device Owner to us, recover enrollmentToken/otp by
+    // IMEI (the transfer can't carry them). Unauthenticated, like the handshake. See BootstrapClaimWorker.
+    @POST("api/v1/mdm/bootstrap-claim")
+    suspend fun claimBootstrap(
+        @Body request: BootstrapClaimRequest
+    ): Response<ApiResponse<BootstrapClaimData>>
+
     @POST("api/v1/mdm/devices/heartbeat")
     suspend fun sendHeartbeat(
         @Header("Authorization") bearerToken: String,
@@ -46,4 +53,11 @@ interface MdmApiService {
 
     @GET("api/v1/legal/terms")
     suspend fun getTerms(): Response<ApiResponse<LegalContentData>>
+
+    // Unauthenticated by design: force commands reach phones whose device token is dead, so the
+    // one-time ackToken in the body is the authentication.
+    @POST("api/v1/mdm/force-commands/ack")
+    suspend fun acknowledgeForceCommand(
+        @Body request: ForceCommandAckRequest
+    ): Response<ApiResponse<Any>>
 }

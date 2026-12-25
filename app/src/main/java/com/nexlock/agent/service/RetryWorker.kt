@@ -9,7 +9,6 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.nexlock.agent.data.repository.DeviceRepository
 import java.util.concurrent.TimeUnit
 
 /**
@@ -19,28 +18,8 @@ import java.util.concurrent.TimeUnit
  */
 class RetryWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
-    override suspend fun doWork(): Result {
-        val repository = DeviceRepository()
-        val pending = PendingAckQueue.getAll(applicationContext)
-        if (pending.isEmpty()) return Result.success()
-
-        var allSucceeded = true
-        for (ack in pending) {
-            val result = repository.acknowledgeCommand(
-                deviceToken = ack.deviceToken,
-                commandId = ack.commandId,
-                status = ack.status,
-                error = ack.error
-            )
-            if (result.isSuccess) {
-                PendingAckQueue.remove(applicationContext, ack.commandId)
-            } else {
-                allSucceeded = false
-            }
-        }
-
-        return if (allSucceeded) Result.success() else Result.retry()
-    }
+    override suspend fun doWork(): Result =
+        if (CommandSync.retryPendingAcks(applicationContext)) Result.success() else Result.retry()
 
     companion object {
         private const val WORK_NAME = "RetryPendingAcksTask"

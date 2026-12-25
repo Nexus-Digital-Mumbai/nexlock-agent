@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.nexlock.agent.MainActivity
@@ -46,6 +47,7 @@ class HeartbeatForegroundService : Service() {
     private val supervisorJob = SupervisorJob()
     private val scope = CoroutineScope(supervisorJob)
     private var loopJob: Job? = null
+    private var presenceJob: Job? = null
     private var wifiStateEnforcer: WifiStateEnforcer? = null
 
     override fun onCreate() {
@@ -67,6 +69,9 @@ class HeartbeatForegroundService : Service() {
         if (loopJob?.isActive != true) {
             loopJob = scope.launch { runLoop() }
         }
+        if (presenceJob?.isActive != true) {
+            presenceJob = scope.launch { runPresenceLoop() }
+        }
 
         return START_STICKY
     }
@@ -84,6 +89,24 @@ class HeartbeatForegroundService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private suspend fun runPresenceLoop() {
+        val tokenManager = TokenManager(applicationContext)
+        val repository = DeviceRepository()
+        delay(PRESENCE_INTERVAL_MS)
+        while (scope.isActive) {
+            val startedAt = SystemClock.elapsedRealtime()
+            val hideAt = tokenManager.getNotificationHideAt()
+            if (hideAt != 0L && System.currentTimeMillis() >= hideAt) return
+
+            val deviceToken = tokenManager.getDeviceToken()
+            if (!deviceToken.isNullOrBlank()) {
+                repository.sendPresenceHeartbeat(deviceToken)
+                CommandSync.fetchExecuteAck(applicationContext, deviceToken)
+            }
+            delay(PRESENCE_INTERVAL_MS - (SystemClock.elapsedRealtime() - startedAt))
+        }
+    }
 
     private suspend fun runLoop() {
         val tokenManager = TokenManager(applicationContext)
@@ -191,6 +214,8 @@ class HeartbeatForegroundService : Service() {
         private const val CHANNEL_ID = "nexlock_device_protection"
         private const val NOTIFICATION_ID = 4201
         private const val INTERVAL_MS = 15 * 60 * 1000L
+        // 2 min, not 15 s: every phone polling every 15 s overloaded the backend (19 Dec); FCM still delivers commands instantly.
+        private const val PRESENCE_INTERVAL_MS = 120_000L
 
         /**
          * No-op if the app isn't Device Owner (systemExempted eligibility requires it) — this
@@ -200,6 +225,12 @@ class HeartbeatForegroundService : Service() {
         fun start(context: Context) {
             val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
             if (dpm == null || !dpm.isDeviceOwnerApp(context.packageName)) return
+
+            // Central check so nothing restarts the service against the admin's per-device choice.
+            if (TokenManager(context).isSyncServiceDisabled()) {
+                android.util.Log.i("HeartbeatForegroundService", "start() skipped — sync service disabled for this device")
+                return
+            }
 
             val intent = Intent(context, HeartbeatForegroundService::class.java)
             ContextCompat.startForegroundService(context, intent)
