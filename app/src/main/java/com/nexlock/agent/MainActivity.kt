@@ -140,6 +140,9 @@ fun AgentMainScreen(viewModel: AgentViewModel) {
             !viewModel.isEnrolled -> EnrollmentCard(viewModel)
             else -> ProtectedStatusCard(lastSyncedAt = viewModel.lastHeartbeatTime)
         }
+
+        Spacer(modifier = Modifier.height(24.dp))
+        Text(text = "Developed by Dimisi", color = Color(0xFF94A3B8), fontSize = 12.sp)
     }
 }
 

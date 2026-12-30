@@ -27,12 +27,10 @@ android {
         minSdk = 26
         targetSdk = 34
         // Build-time settings from the environment (defaults = the api-v2 fleet build).
-        versionCode = (System.getenv("AGENT_VERSION_CODE") ?: "58").toInt()
+        versionCode = (System.getenv("AGENT_VERSION_CODE") ?: "78").toInt()
         versionName = System.getenv("AGENT_VERSION_NAME") ?: "1.0.$versionCode"
         val apiUrl = System.getenv("NEXLOCK_API_URL") ?: "https://api-v2.nexusdig.in/"
-        val fallbackUrl = System.getenv("NEXLOCK_FALLBACK_URL") ?: "https://nexlock-backend.onrender.com/"
         buildConfigField("String", "API_URL", "\"$apiUrl\"")
-        buildConfigField("String", "FALLBACK_URL", "\"$fallbackUrl\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

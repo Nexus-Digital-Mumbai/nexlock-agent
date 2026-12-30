@@ -39,15 +39,6 @@ object FactoryResetProtection {
     // the OIDC `sub` claim is the account's stable, unique numeric identifier).
     private const val FRP_RECOVERY_ACCOUNT = "104780728457726357123" // it@nexusdig.in
 
-    // TEMPORARY test-only safety net — once the org policy is active, only accounts in this
-    // exact list can satisfy FRP after a reset (the normal multi-account fallback is explicitly
-    // disabled per Android's own docs), so a second, personally-known-good account is included
-    // here purely so a real-device test can't end in a stuck phone if the primary ID doesn't
-    // work for some still-unverified reason. This must NOT ship to production as-is — a personal
-    // account has no business being a permanent recovery path for real customer devices. Remove
-    // this second entry once FRP testing confirms the primary ID works on its own.
-    private const val TEST_SAFETY_NET_ACCOUNT = "113447419819059736980" // vivekg3216@gmail.com
-
     fun apply(context: Context, admin: ComponentName) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             Log.w(TAG, "Factory Reset Protection policy needs API 31+ — skipping (device is API ${Build.VERSION.SDK_INT}).")
@@ -63,7 +54,7 @@ object FactoryResetProtection {
             // the catch below logs — a second, racy gate here only risked silently swallowing a
             // real success.
             val policy = FactoryResetProtectionPolicy.Builder()
-                .setFactoryResetProtectionAccounts(listOf(FRP_RECOVERY_ACCOUNT, TEST_SAFETY_NET_ACCOUNT))
+                .setFactoryResetProtectionAccounts(listOf(FRP_RECOVERY_ACCOUNT))
                 .setFactoryResetProtectionEnabled(true)
                 .build()
             dpm.setFactoryResetProtectionPolicy(admin, policy)
